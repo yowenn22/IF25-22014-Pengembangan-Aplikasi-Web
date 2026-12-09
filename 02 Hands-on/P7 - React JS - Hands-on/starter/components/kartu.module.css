@@ -1,1 +1,20 @@
-/* TODO 1.1: gaya .kartu: bingkai var(--utama), sudut 8px, padding, jarak bawah 12px, hover */
+/* P7 TODO 1.1: gaya .kartu: bingkai var(--utama), sudut 8px, padding,
+   jarak bawah 12px, hover. */
+.kartu {
+  border: 1px solid var(--utama);
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+.kartu:hover {
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+}
+
+.kartu h2 {
+  margin: 0 0 4px;
+}
+
+.kartu p {
+  margin: 0 0 12px;
+}
