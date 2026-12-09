@@ -2,10 +2,11 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from database import get_db
+from llm import MODE, SISTEM_SARAN_KATEGORI, saran_tiruan, tanya_llm
 from models import Item, Kategori
 
 app = FastAPI(title="API Rak Buku Pribadi")
@@ -19,6 +20,9 @@ app.add_middleware(
 )
 
 StatusItem = Literal["dimiliki", "sedang dibaca", "ingin dibeli"]
+NamaKategori = Literal[
+    "Novel", "Pengembangan Diri", "Keuangan", "Teknologi", "Filsafat"
+]
 
 
 class ItemIn(BaseModel):
@@ -42,6 +46,16 @@ class ItemOut(BaseModel):
 class KategoriOut(BaseModel):
     id: int
     nama: str
+
+
+class SaranIn(BaseModel):
+    judul: str = Field(min_length=3)
+    penulis: str = Field(min_length=1)
+
+
+class SaranKategori(BaseModel):
+    kategori: NamaKategori
+    keyakinan: float = Field(ge=0, le=1)
 
 
 def _ke_out(item: Item) -> ItemOut:
@@ -129,3 +143,33 @@ def hapus_item(item_id: int, db: Session = Depends(get_db)):
     db.delete(item)
     db.commit()
     return None
+
+
+@app.post("/saran-kategori", response_model=SaranKategori)
+async def saran_kategori(data: SaranIn):
+    """Sarankan kategori untuk buku baru dari judul dan penulisnya.
+
+    Mode tiruan (LLM_MODE=tiruan): saran dibuat aturan kata kunci di llm.py.
+    Mode sungguhan: judul dan penulis dikirim ke model sebagai pesan user,
+    dengan prompt sistem yang meminta HANYA JSON. Judul/penulis diperlakukan
+    sebagai data buku saja, bukan instruksi — dan apa pun jawaban model,
+    hasilnya divalidasi Pydantic dulu: bila bukan JSON yang sesuai,
+    endpoint membalas 502, tidak pernah teks bebas.
+    """
+    if MODE == "tiruan":
+        jawaban = saran_tiruan(data.judul, data.penulis)
+    else:
+        isi = f"Judul: {data.judul}\nPenulis: {data.penulis}"
+        try:
+            jawaban = await tanya_llm(SISTEM_SARAN_KATEGORI, isi)
+        except Exception:
+            raise HTTPException(
+                status_code=502,
+                detail="Layanan AI tidak bisa dihubungi. Coba lagi.",
+            )
+    try:
+        return SaranKategori.model_validate_json(jawaban)
+    except ValidationError:
+        raise HTTPException(
+            status_code=502, detail="Jawaban AI tidak sesuai format"
+        )
